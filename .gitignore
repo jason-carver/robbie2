@@ -3,3 +3,8 @@ build/*
 bk/
 *secret*
 *.egg-info/
+
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/

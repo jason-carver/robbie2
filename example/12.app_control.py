@@ -4,6 +4,7 @@ from picarx import utils
 from picarx.music import Music
 from vilib import Vilib
 import os
+import time
 from time import sleep
 
 try:
@@ -25,6 +26,17 @@ sc.start()
 # init picarx
 px = Picarx()
 speed = 0
+
+# Camera mount + control tuning
+CAMERA_HFLIP = True
+CAMERA_VFLIP = True
+# 50% speed: lower values move slower.
+CAM_PAN_TILT_SPEED_SCALE = 0.5
+# Max pan/tilt speed (deg/sec) before scaling.
+CAM_PAN_MAX_DPS = 180.0
+CAM_TILT_MAX_DPS = 180.0
+# Ignore small joystick noise around center.
+CAM_JOYSTICK_DEADZONE = 5
 
 current_line_state = None
 last_line_state = "stop"
@@ -118,9 +130,15 @@ def main():
     print('ip : %s'%ip)
     sc.set('video','http://'+ip+':9000/mjpg')
 
-    Vilib.camera_start(vflip=False,hflip=False)
+    Vilib.camera_start(vflip=CAMERA_VFLIP, hflip=CAMERA_HFLIP)
     Vilib.display(local=False, web=True)
     speak = None
+
+    # Velocity-controlled camera pan/tilt (release joystick = stop, no auto-center)
+    pan_current = 0.0
+    tilt_current = 0.0
+    last_cam_update_ts = time.monotonic()
+
     while True:
         # --- send data ---
         sc.set("A", speed)
@@ -188,10 +206,36 @@ def main():
         # camera servos control
         Joystick_Q_Val = sc.get('Q')
         if Joystick_Q_Val != None and isinstance(Joystick_Q_Val, list) and len(Joystick_Q_Val) == 2:
-            pan = min(90, max(-90, Joystick_Q_Val[0]))
-            tilt = min(65, max(-35, Joystick_Q_Val[1]))
-            px.set_cam_pan_angle(pan)
-            px.set_cam_tilt_angle(tilt)
+            # SunFounder controller typically reports joystick axes in [-100, 100].
+            pan_axis = float(Joystick_Q_Val[0])
+            tilt_axis = float(Joystick_Q_Val[1])
+
+            now_ts = time.monotonic()
+            dt = now_ts - last_cam_update_ts
+            # Clamp dt to avoid big jumps if the loop stalls.
+            if dt < 0:
+                dt = 0.0
+            elif dt > 0.2:
+                dt = 0.2
+            last_cam_update_ts = now_ts
+
+            if abs(pan_axis) < CAM_JOYSTICK_DEADZONE:
+                pan_axis = 0.0
+            if abs(tilt_axis) < CAM_JOYSTICK_DEADZONE:
+                tilt_axis = 0.0
+
+            pan_dps = (pan_axis / 100.0) * (CAM_PAN_MAX_DPS * CAM_PAN_TILT_SPEED_SCALE)
+            tilt_dps = (tilt_axis / 100.0) * (CAM_TILT_MAX_DPS * CAM_PAN_TILT_SPEED_SCALE)
+
+            pan_current += pan_dps * dt
+            tilt_current += tilt_dps * dt
+
+            # Clamp to the physical/mechanical limits used elsewhere in this script.
+            pan_current = float(min(90, max(-90, pan_current)))
+            tilt_current = float(min(65, max(-35, tilt_current)))
+
+            px.set_cam_pan_angle(pan_current)
+            px.set_cam_tilt_angle(tilt_current)
 
         # image recognition
         n_value = sc.get('N')
