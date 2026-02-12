@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+
+# Intended to be run with sudo (audio device access on some setups):
+#   sudo python3 test_tts_pico2wave.pysudo
+
+from picarx.tts import Pico2Wave
+
+
+def main() -> None:
+    tts = Pico2Wave()
+    tts.set_lang('en-US')  # en-US, en-GB, de-DE, es-ES, fr-FR, it-IT
+    tts.say("Hello! I'm Pico2Wave TTS.")
+
+
+if __name__ == "__main__":
+    main()
